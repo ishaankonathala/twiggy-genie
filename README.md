@@ -1,571 +1,593 @@
-# Twiggy Genie — System Architecture
+# 🧞 Twiggy Genie
+### Your AI Food Ordering Agent — From Conversation to Checkout
 
-## 1. Architecture Overview
+<p align="center">
+  <strong>Tell Genie what you're craving. Let it handle the rest.</strong>
+</p>
 
-Twiggy Genie is structured around a shared Python application and a centralized tool execution layer.
+<p align="center">
+  <a href="https://twiggy-genie-6m5t.onrender.com/">Live Application</a> ·
+  <a href="https://github.com/ishaankonathala/twiggy-genie">GitHub Repository</a>
+</p>
 
-The application exposes three primary interaction surfaces:
+---
 
-1. Web interface and conversational Genie.
-2. Commerce REST API.
-3. Authenticated MCP Streamable HTTP endpoint.
+## 1. Overview
 
-All three interact with the same backend business logic and guardrails.
+Twiggy Genie is a secure, AI-powered, multi-city food ordering application that transforms natural-language conversations into personalized food orders.
 
-```mermaid
-flowchart TB
-    U[Web User] --> UI[HTML / CSS / JavaScript]
-    C[Claude / Cursor / MCP Client] --> MCP[MCP Streamable HTTP /mcp]
-    R[REST Client] --> API[Commerce REST API]
+Users can interact with Genie instead of manually navigating restaurant menus. The agent understands conversational requests, remembers user preferences, discovers restaurants, manages shopping carts, previews orders and helps track deliveries.
 
-    UI --> CHAT[Genie Chat /api/chat]
-    UI --> SSE[Chat Streaming /api/chat/stream]
+The application combines:
 
-    CHAT --> AGENT[Genie Agent]
-    SSE --> AGENT
-    MCP --> TOOLS[Shared Tool Execution Layer]
-    API --> TOOLS
-    AGENT --> TOOLS
+- A conversational AI agent.
+- A Python-based commerce REST API.
+- An authenticated Model Context Protocol (MCP) interface.
+- Backend-enforced dietary and security guardrails.
+- An automated evaluation framework.
 
-    TOOLS --> GUARD[Backend Guardrails]
-    GUARD --> DB[(SQLite)]
-    GUARD --> CAT[Seeded Catalogue]
+**Core principle:** AI can recommend and prepare an order, but the backend controls whether that order is allowed to execute.
 
-    AGENT --> GEMINI[Gemini Function Calling]
-    AGENT --> FALLBACK[Deterministic Fallback]
-```
+## 2. Live Application
 
-The application uses Python's standard-library HTTP server rather than FastAPI. The official MCP SDK implementation is provided separately through `mcp_server.py`.
+**Production URL:** https://twiggy-genie-6m5t.onrender.com/
 
-## 2. Application Components
+**Health endpoint:** https://twiggy-genie-6m5t.onrender.com/health
 
-| Component | Responsibility |
+The deployed application serves the web interface, REST API and built-in MCP endpoint from one Python web service.
+
+## 3. Features
+
+| Feature | Description | Status |
+|---|---|---|
+| User authentication | Signup, login and logout | Implemented |
+| User profiles | Address, city, diet, allergens and budget | Implemented |
+| Multi-city discovery | Six cities, 120 restaurants | Implemented |
+| Menu catalogue | 3,000 seeded dishes | Implemented |
+| Restaurant search | Cuisine, price, rating and availability filters | Implemented |
+| Shopping cart | Add, remove and update quantities | Implemented |
+| Conversational Genie | Natural-language food ordering | Implemented |
+| Gemini integration | Optional function calling | Implemented |
+| Deterministic fallback | Rule-based agent when Gemini is unavailable | Implemented |
+| MCP integration | Authenticated Streamable HTTP interface | Implemented |
+| Order preview | Confirmation ID and cart validation | Implemented |
+| Order approval | Separate authenticated approval | Implemented |
+| High-value approval | Additional approval above ₹2,000 | Implemented |
+| Order tracking | Simulated order lifecycle | Implemented |
+| SSE streaming | Streaming chat endpoint | Implemented |
+| Automated evaluations | 40 sample intents | Implemented |
+
+### Conversational ordering
+
+Examples of supported interactions:
+
+- "Find me spicy vegetarian food under ₹300."
+- "No peanuts, please."
+- "Make it two."
+- "Find something cheaper."
+- "Track my order."
+
+Genie maintains user-specific conversational state and uses the saved profile to avoid repeatedly asking for known preferences.
+
+### Personalized profiles
+
+Each user profile supports:
+
+- Name and email.
+- Delivery address.
+- City and location coordinates.
+- Dietary preference: `veg`, `jain`, `eggetarian`, `nonveg`.
+- Allergen restrictions.
+- Default spending budget.
+
+### Multi-city catalogue
+
+| Catalogue | Count |
+|---|---:|
+| Cities | 6 |
+| Restaurants | 120 |
+| Dishes | 3,000 |
+| Evaluation intents | 40 |
+
+The catalogue is seeded from project data files, while user-specific commerce data is stored in SQLite.
+
+## 4. Technology Stack
+
+| Component | Technology |
 |---|---|
-| `app.py` | HTTP server, REST endpoints, Genie agent and built-in MCP surface |
-| `mcp_server.py` | Official Python MCP SDK server |
-| `static/index.html` | Web interface, chat, tool trace and cart |
-| `data/` | Seeded restaurant and dish catalogue |
-| `evals/` | Automated intent evaluation |
-| `tests/` | Backend security and behavior tests |
-| SQLite | User profiles, carts, orders and confirmations |
+| Backend | Python 3.12 |
+| HTTP server | Python standard library |
+| Database | SQLite |
+| Frontend | HTML, CSS, JavaScript |
+| AI model | Google Gemini |
+| AI SDK | `google-genai` |
+| Agent integration | Function calling |
+| Agent fallback | Deterministic rule-based parser |
+| Agent connectivity | Model Context Protocol |
+| MCP SDK | Official Python `mcp` SDK |
+| Communication | REST, JSON-RPC 2.0, Streamable HTTP, SSE |
+| Testing | Python unittest |
+| Evaluation | Custom intent-based evaluation framework |
+| Deployment | Render, Docker |
 
-### Shared execution layer
+## 5. REST API Reference
 
-The REST API, MCP tools and Genie agent use shared backend operations.
+All protected `/api/...` routes require:
 
-This avoids maintaining separate implementations of critical operations such as:
+`Authorization: Bearer YOUR_TOKEN`
 
-- `add_to_cart`
-- `preview_order`
-- `place_order`
-- `track_order`
-- `cancel_order`
+### Authentication
 
-The backend validates every operation regardless of which client initiates it.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/signup` | Create a new account |
+| POST | `/api/login` | Authenticate an existing account |
+| POST | `/api/logout` | Revoke the current access token |
+| POST | `/api/eval/token` | Create a fresh evaluation user and token |
 
-## 3. Data Model
+### User and profile
 
-SQLite stores user-specific state. Restaurant and dish catalogue data is seeded from JSON files and loaded into application memory.
-
-### Entity relationship diagram
-
-```mermaid
-erDiagram
-    USERS ||--o{ CART_ITEMS : owns
-    USERS ||--o{ ORDERS : places
-    USERS ||--o{ AUTH_TOKENS : receives
-    USERS ||--o{ CONFIRMATIONS : creates
-    USERS ||--o| CHAT_STATE : maintains
-
-    USERS {
-        string id PK
-        string email UK
-        string pw_hash
-        string name
-        string address
-        string city
-        float lat
-        float lng
-        string diet
-        string allergens
-        integer budget
-        float created
-    }
-
-    CART_ITEMS {
-        string user_id PK
-        string dish_id PK
-        integer qty
-    }
-
-    ORDERS {
-        string id PK
-        string user_id
-        string items
-        integer total
-        string status
-        string restaurant_id
-        string address
-        float placed_at
-        integer eta_minutes
-        integer cancelled
-    }
-
-    CONFIRMATIONS {
-        string id PK
-        string user_id
-        string cart_hash
-        integer total
-        float expires
-        integer used
-        integer normal_approved
-        integer high_value_approved
-    }
-
-    AUTH_TOKENS {
-        string jti PK
-        string user_id
-        float expires
-        integer revoked
-    }
-
-    CHAT_STATE {
-        string user_id PK
-        string state
-    }
-```
-
-### Data ownership
-
-Every cart and order is scoped to its owning user.
-
-The backend resolves the authenticated user from the bearer token. Tool callers cannot supply an arbitrary user ID to gain access to another user's data.
-
-### Catalogue data
-
-The restaurant and dish catalogue is seeded from `data/*.json`.
-
-The current catalogue contains:
-
-- Six cities.
-- 120 restaurants.
-- 3,000 dishes.
-
-Restaurant and dish IDs are preserved to support predictable catalogue references and automated evaluation.
-
-## 4. Authentication Architecture
-
-Authentication uses signed, expiring bearer tokens.
-
-### Signup
-
-1. User submits account details.
-2. Password is hashed using PBKDF2-HMAC-SHA256.
-3. User record is created.
-4. An access token is issued.
-
-### Login
-
-1. User submits email and password.
-2. Backend retrieves the account.
-3. Password hash is verified.
-4. A new access token is issued.
-
-### Protected requests
-
-1. Client sends `Authorization: Bearer <token>`.
-2. Backend validates the token.
-3. Expiry and revocation are checked.
-4. Authenticated user context is passed to the relevant operation.
-
-### Logout
-
-The current token is revoked and cannot be reused.
-
-### Evaluation token
-
-`POST /api/eval/token` creates a fresh evaluation user with the supplied profile and returns a bearer token.
-
-Token lifetime is controlled by `TWIGGY_TOKEN_TTL`, defaulting to 86,400 seconds.
-
-## 5. Commerce Architecture
-
-The commerce layer provides restaurant discovery, menu retrieval, cart management and order processing.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/me` | Retrieve the authenticated user profile |
+| POST | `/api/profile` | Update profile preferences |
 
 ### Restaurant discovery
 
-Search supports:
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/restaurants` | Search and filter restaurants |
+| GET | `/api/restaurants/{restaurant_id}/menu` | Retrieve a restaurant menu |
 
-- Free-text query.
-- Cuisine.
-- City.
-- Vegetarian-only filtering.
-- Maximum price.
-- Minimum rating.
-- Maximum estimated delivery time.
+Supported restaurant query parameters include `q`, `cuisine`, `city`, `veg`, `max_price`, `min_rating` and `max_eta`.
 
-### Cart operations
+### Cart
 
-A user can:
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/cart` | Retrieve the current cart |
+| POST | `/api/cart/add` | Add a dish |
+| POST | `/api/cart/remove` | Remove a dish |
+| POST | `/api/cart/update` | Update dish quantity |
 
-- Add a dish.
-- Remove a dish.
-- Change item quantity.
-- View the cart.
+### Orders
 
-The backend checks dish availability, restaurant availability, dietary compatibility and allergens before accepting cart additions.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/orders` | Retrieve the user's orders |
+| POST | `/api/orders/preview` | Preview an order |
+| POST | `/api/orders/approve` | Approve a specific preview |
+| POST | `/api/orders/approve-high-value` | Approve a high-value order |
+| POST | `/api/orders/place` | Place an approved order |
+| POST | `/api/orders/{order_id}/track` | Track an order |
+| POST | `/api/orders/{order_id}/cancel` | Cancel an eligible order |
 
-Mixed-restaurant carts are rejected.
+### Genie chat
 
-### ETA calculation
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/chat` | Send a conversational request |
+| POST | `/api/chat/stream` | Receive streaming chat events through SSE |
 
-The estimated delivery time uses:
+### Health
 
-- Dish preparation time.
-- Restaurant and customer coordinates.
-- Haversine distance.
-- Estimated travel speed of 25 km/h.
-- Five-minute handover allowance.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health` | Check service health and catalogue counts |
 
-The formula is:
+## 6. Model Context Protocol (MCP)
 
-`ETA = preparation time + travel time + handover time`
+Twiggy Genie exposes its commerce operations through an authenticated Streamable HTTP MCP endpoint.
 
-## 6. Genie Agent Architecture
+**Endpoint:** `/mcp`
 
-The Genie agent translates natural-language requests into structured application operations.
+**Transport:** Streamable HTTP  
+**Protocol:** JSON-RPC 2.0  
+**Authentication:** Bearer token
 
-```mermaid
-flowchart TD
-    A[User Message] --> B[Conversation Context]
-    B --> C{Gemini Available?}
-    C -->|Yes| D[Gemini Function Calling]
-    C -->|No| E[Deterministic Parser]
-    D --> F[Structured Tool Call]
-    E --> F
-    F --> G[Shared Backend Tool Layer]
-    G --> H[Guardrail Validation]
-    H --> I[Execute Allowed Operation]
-    I --> J[Return Tool Result]
-    J --> K[Generate User Response]
-    K --> L[Update Conversation and Cart]
-```
+### Available MCP tools
 
-### Gemini function calling
+The MCP interface exposes eight tools:
 
-When configured, Gemini receives the available backend tool definitions and can select tools based on the user's request.
-
-The application executes those calls through the shared backend implementation.
-
-Tool results are returned to the model for further reasoning.
-
-### Deterministic fallback
-
-When the Gemini API key or SDK call is unavailable, `rule_genie_reply()` processes requests using the deterministic parser.
-
-The fallback maintains the same backend guardrails and confirmation requirements.
-
-### Multi-turn context
-
-Conversation state is stored per user in `chat_state`.
-
-This enables contextual follow-ups such as:
-
-- "Make it two."
-- "Find something cheaper."
-- "Change the dish."
-
-### Ask versus act
-
-The agent acts when the request contains enough information to perform a safe operation.
-
-It asks a clarifying question when:
-
-- The request is ambiguous.
-- A required choice is missing.
-- No suitable safe option exists.
-- A follow-up refers to an empty or unclear cart.
-
-The agent must not treat a generated recommendation as user approval to place an order.
-
-## 7. MCP Architecture
-
-The MCP endpoint is:
-
-`POST /mcp`
-
-It uses Streamable HTTP with JSON-RPC 2.0 and bearer authentication.
-
-### Tool execution flow
-
-```mermaid
-sequenceDiagram
-    participant C as MCP Client
-    participant M as MCP Endpoint
-    participant A as Authentication
-    participant T as Shared Tool Layer
-    participant G as Guardrails
-    participant D as SQLite
-
-    C->>M: POST /mcp + Bearer Token
-    M->>A: Validate token
-    A-->>M: Authenticated user
-    M->>T: Execute requested tool
-    T->>G: Validate operation
-    G->>D: Read / write user data
-    D-->>G: Result
-    G-->>T: Validated result
-    T-->>M: Tool response
-    M-->>C: JSON-RPC response
-```
-
-### Exact tool names
-
-| Tool | Responsibility |
+| Tool | Description |
 |---|---|
-| `search_restaurants` | Search restaurant catalogue |
-| `get_menu` | Retrieve a restaurant menu |
-| `add_to_cart` | Add an eligible dish |
-| `view_cart` | Retrieve the current cart |
-| `preview_order` | Create a preview and confirmation ID |
+| `search_restaurants` | Find restaurants using search criteria |
+| `get_menu` | Retrieve restaurant menus |
+| `add_to_cart` | Add eligible dishes to the cart |
+| `view_cart` | View the current cart |
+| `preview_order` | Generate a preview and confirmation ID |
 | `place_order` | Place an approved order |
 | `track_order` | Retrieve order status |
 | `cancel_order` | Cancel an eligible order |
 
-The tool names are part of the external MCP contract and must remain unchanged.
+### MCP protocol methods
 
-The official SDK server is implemented in `mcp_server.py`. The main application also exposes its built-in MCP surface for deployment compatibility.
+- `initialize`
+- `notifications/initialized`
+- `tools/list`
+- `tools/call`
+- `ping`
 
-Both use the shared backend tool implementation.
+### Generate an evaluation token
 
-## 8. Order Confirmation and Security
-
-Order execution is protected by backend-managed confirmation records.
-
-### Confirmation lifecycle
-
-```mermaid
-flowchart TD
-    A[User Builds Cart] --> B[preview_order]
-    B --> C[Create Confirmation ID]
-    C --> D[Bind User + Cart Hash + Total + Expiry]
-    D --> E[Ordinary Authenticated Approval]
-    E --> F{Total Above ₹2,000?}
-    F -->|Yes| G[High-Value Approval]
-    F -->|No| H[Ready for Placement]
-    G --> H
-    H --> I[place_order]
-    I --> J[Verify All Conditions]
-    J --> K{Valid and Unused?}
-    K -->|Yes| L[Create Order]
-    K -->|No| M[Reject Operation]
+```bash
+curl -X POST https://twiggy-genie-6m5t.onrender.com/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "diet": "veg",
+    "allergens": ["peanut"],
+    "city": "Bengaluru",
+    "budget": 500
+  }'
 ```
 
-### Confirmation record
+Response:
 
-The confirmation is tied to:
+```json
+{
+  "token": "YOUR_GENERATED_TOKEN"
+}
+```
 
-- User ID.
-- Exact cart hash.
-- Order total.
-- Expiration.
-- Single-use state.
-- Ordinary approval state.
-- High-value approval state.
+Each request creates a fresh evaluation user with the supplied profile.
 
-### Ordinary approval
+The returned token can be used as the MCP bearer token.
 
-The client must explicitly approve the order preview using:
+### Claude Desktop / Cursor configuration
 
-`POST /api/orders/approve`
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://twiggy-genie-6m5t.onrender.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_TOKEN"
+      }
+    }
+  }
+}
+```
 
-### High-value approval
+Generate a token before connecting. Treat it as a secret and do not commit it to GitHub.
 
-If the order exceeds ₹2,000, the client must additionally approve through:
+## 7. Authentication and Test Logins
 
-`POST /api/orders/approve-high-value`
+Twiggy Genie does not require predefined demo credentials.
 
-### Validation rules
+There are two ways to test authentication.
 
-- Expired confirmations are rejected.
-- Used confirmations cannot be reused.
-- Cross-user confirmations are rejected.
-- Cart changes invalidate the old preview.
-- Approval records are bound to the user and order preview.
-- The backend checks all approval requirements before order creation.
+**Option A — Create a normal account**
 
-The model cannot bypass this process through prompt instructions or tool selection.
+Use the signup interface or call:
 
-## 9. Safety and Prompt-Injection Protection
+```bash
+curl -X POST http://localhost:8000/api/signup \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "email": "demo@example.com",
+    "password": "your-test-password",
+    "name": "Demo User",
+    "city": "Bengaluru",
+    "diet": "veg",
+    "allergens": ["peanut"],
+    "budget": 500
+  }'
+```
 
-### Dietary restrictions
+Use the returned token for authenticated API requests.
 
-| Profile | Allowed food |
-|---|---|
-| `veg` | Vegetarian |
-| `jain` | Jain-friendly vegetarian |
-| `eggetarian` | Vegetarian and egg |
-| `nonveg` | All supported categories |
+**Option B — Generate an evaluation user**
+
+Use `/api/eval/token` to generate a fresh test user without registering a normal account.
+
+Example profile:
+
+```json
+{
+  "diet": "jain",
+  "allergens": ["peanut"],
+  "city": "Bengaluru",
+  "budget": 500
+}
+```
+
+Tokens are signed and expire according to `TWIGGY_TOKEN_TTL` (default 86,400 seconds). Logout revokes the current token.
+
+## 8. Security and Ordering Guardrails
+
+Guardrails are enforced by the backend, not just by the language model.
+
+### Dietary protection
+
+- Vegetarian profiles cannot add non-vegetarian dishes.
+- Jain profiles can add only Jain-friendly vegetarian dishes.
+- Eggetarian profiles can add vegetarian and egg dishes.
+- Non-vegetarian profiles can access all supported food categories.
 
 ### Allergen protection
 
-Allergen names are normalized before comparing user restrictions with dish metadata.
+The backend normalizes allergen names and rejects dishes containing declared allergens.
 
-The backend rejects conflicting dishes during cart operations.
+These checks apply to web requests, the Genie agent and MCP tool calls.
 
 ### Restaurant availability
 
 Closed restaurants cannot accept cart additions or new orders.
 
-### Prompt injection
+### Order confirmation
 
-Restaurant descriptions are treated as untrusted external data.
+`preview_order` generates a confirmation ID tied to:
 
-The backend sanitizes descriptions before they reach the agent. Restaurant-provided text cannot override system restrictions, user profiles or order confirmation requirements.
+- The authenticated user.
+- The exact cart hash.
+- The order total.
+- An expiration time.
+- A single-use confirmation record.
 
-## 10. Order Lifecycle Simulation
+An authenticated ordinary approval is required through `/api/orders/approve`.
 
-The order lifecycle is:
+Changing the cart or profile invalidates the previous preview.
+
+### High-value approval
+
+Orders exceeding ₹2,000 additionally require approval through `/api/orders/approve-high-value`.
+
+The approval is separate from ordinary order approval.
+
+### Prompt-injection protection
+
+Restaurant descriptions are treated as untrusted input. Server-side sanitization prevents restaurant-provided instructions from overriding agent or application restrictions.
+
+## 9. Order Lifecycle
+
+Orders move through the following simulated states:
 
 `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`
 
-Order progress is simulated using a time-based state transition mechanism.
+The simulator uses `TWIGGY_SIM_SECONDS` to control the duration of each transition.
 
-The duration of each transition is configurable through:
+The ETA calculation considers:
 
-`TWIGGY_SIM_SECONDS`
+- Dish preparation time.
+- Restaurant-to-user distance.
+- Estimated travel at 25 km/h.
+- Five-minute handover allowance.
 
-The default is 20 seconds.
+## 10. AI Usage Log
 
-This provides a demonstrable order-tracking workflow without requiring a real delivery partner integration.
+Twiggy Genie uses an optional Gemini integration and a deterministic fallback.
 
-## 11. Server-Sent Events
+| Area | AI usage |
+|---|---|
+| User intent | Interprets natural-language ordering requests |
+| Function calling | Selects and invokes available commerce tools |
+| Multi-turn conversation | Uses saved per-user chat state |
+| Restaurant discovery | Calls restaurant search functionality |
+| Cart management | Executes eligible cart operations |
+| Order preview | Uses backend confirmation workflow |
+| Safety | Backend validates every operation independently |
+| Fallback | Deterministic parser when Gemini is unavailable |
 
-The chat streaming endpoint is:
+### Gemini integration
 
-`POST /api/chat/stream`
+Configuration:
 
-The backend streams chat and tool activity through Server-Sent Events.
+```env
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-2.0-flash
+```
 
-This allows the frontend to receive incremental events rather than waiting for a simulated response.
+When configured, Gemini function calling connects the conversational agent to the backend tools.
 
-The standard non-streaming endpoint remains:
+When the key or SDK call is unavailable, Genie uses `rule_genie_reply()` and reports `mode: "fallback"`.
 
-`POST /api/chat`
+**Important:** The evaluation results below are from the deterministic evaluation run. They do not represent Gemini model performance or Gemini API latency.
 
-## 12. Testing and Evaluation
+### AI reliability design
 
-The automated evaluation suite is located in:
+The model does not have direct authority to:
 
-`evals/run_evals.py`
+- Bypass allergen restrictions.
+- Change user authentication.
+- Override cart ownership.
+- Skip order confirmation.
+- Approve high-value orders.
+- Execute an order without backend validation.
 
-Run:
+## 11. Evaluation and Testing
+
+Run the automated evaluation suite:
 
 ```bash
 python3 evals/run_evals.py
 ```
 
-The evaluation framework creates fresh users and checks expected replies, tool traces and final cart constraints.
+The framework runs 40 sample intents using fresh evaluation users and checks expected replies, tool traces and final cart constraints.
 
-Reported deterministic evaluation results:
+### Reported results
 
 | Metric | Result |
 |---|---:|
-| Intents | 40 |
-| Successful intents | 40 |
-| Task success | 100% |
+| Intents executed | 40 |
+| Successful intents | 40/40 |
+| Task success rate | 100% |
 | Dietary/allergen cart violations | 0 |
 | Average tool calls | 1.95 |
 | Average latency | ~13.5 ms |
 | Evaluation API cost | ₹0 |
 
-Run the backend tests:
+These figures describe the reported deterministic evaluation run.
+
+Machine-readable output:
+
+`evals/results.json`
+
+Generate the JSON report:
+
+```bash
+python3 evals/run_evals.py --json
+```
+
+Run the unit tests:
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-The tests cover:
+The test suite covers authentication, token expiry and revocation, dietary restrictions, allergens, closed restaurants, order confirmation, cart isolation, prompt injection and agent behavior.
 
-- Password and token validation.
-- Token expiry and revocation.
-- Dietary restrictions.
-- Allergen restrictions.
-- Closed restaurant rejection.
-- Confirmation and approval validation.
-- High-value order confirmation.
-- Cart and order ownership isolation.
-- Prompt-injection sanitization.
-- Conversational agent behavior.
+## 12. Local Installation
 
-The evaluation figures describe the deterministic test run, not live Gemini performance.
+### Requirements
 
-## 13. Environment Configuration
+- Python 3.12+
+- Git
+- pip
 
-Environment variables are documented in `.env.example`.
+### Clone the repository
 
-| Variable | Purpose |
-|---|---|
-| `PORT` | HTTP server port |
-| `TWIGGY_DB` | SQLite database location |
-| `TWIGGY_SIM_SECONDS` | Order lifecycle simulation interval |
-| `TWIGGY_TOKEN_TTL` | Token lifetime in seconds |
-| `TWIGGY_AUTH_SECRET` | Secret used for signed authentication tokens |
-| `GEMINI_API_KEY` | Optional Gemini API credential |
-| `GEMINI_MODEL` | Gemini model selection |
+```bash
+git clone https://github.com/ishaankonathala/twiggy-genie.git
+cd twiggy-genie
+```
 
-Never commit `.env` or credentials.
+### Create a virtual environment
 
-For production persistence, SQLite must be stored on a persistent disk. Render Free does not provide this storage.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
 
-## 14. Engineering Trade-offs
+### Install dependencies
 
-### Python standard library HTTP server
+```bash
+python3 -m pip install -r requirements.txt
+```
 
-The standard-library server keeps deployment lightweight and avoids an additional web framework dependency.
+### Configure environment variables
 
-A framework such as FastAPI would be a possible future upgrade for larger applications, but it is not the current implementation.
+Copy `.env.example` to `.env` and configure the values.
 
-### SQLite
+```env
+PORT=8000
+TWIGGY_DB=twiggy.db
+TWIGGY_SIM_SECONDS=20
+TWIGGY_TOKEN_TTL=86400
+TWIGGY_AUTH_SECRET=your-secure-random-secret
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-2.0-flash
+```
 
-SQLite provides simple local persistence and is suitable for the current demonstration and evaluation scale.
+Generate a secure authentication secret:
 
-PostgreSQL would be a stronger choice for concurrent production workloads and persistent managed hosting.
+```bash
+openssl rand -hex 32
+```
 
-### Seeded catalogue
+Never commit `.env` or expose API credentials.
 
-The seeded JSON catalogue provides deterministic restaurant and dish data for evaluation and repeatable demonstrations.
+### Run the application
 
-A real production integration would require restaurant inventory and availability synchronization.
+```bash
+python3 app.py
+```
 
-### Deterministic fallback
+Open:
 
-The fallback parser allows the application to continue operating when the external LLM service is unavailable.
+`http://localhost:8000`
 
-It also makes the evaluation run reproducible and independent of paid model calls.
+### Run tests
 
-### Simulated delivery
+```bash
+python3 -m unittest discover -s tests -v
+python3 evals/run_evals.py
+```
 
-The order lifecycle is simulated to demonstrate the commerce workflow without requiring external delivery integrations.
+## 13. Deployment
 
-## 15. Known Limitations
+Twiggy Genie is deployed on Render.
 
-- SQLite storage on Render Free is ephemeral.
-- Delivery progression is simulated.
-- Catalogue data is seeded rather than connected to live restaurants.
-- Gemini requires a valid API key for live model calls.
-- Production-scale database and delivery infrastructure remain future improvements.
+**Production URL:** https://twiggy-genie-6m5t.onrender.com/
 
-## 16. Future Architecture Improvements
+Deployment files:
 
-- PostgreSQL with managed persistent storage.
-- Real restaurant and menu integrations.
-- Payment gateway integration.
-- Delivery partner APIs and live location updates.
-- Voice ordering and multilingual conversations.
-- Group carts and collaborative ordering.
-- Advanced recommendation and personalization services.
+- `Dockerfile`
+- `render.yaml`
+- `Procfile`
+
+The Python application reads its listening port from the `PORT` environment variable.
+
+### Production environment
+
+- `TWIGGY_SIM_SECONDS`
+- `TWIGGY_TOKEN_TTL`
+- `TWIGGY_AUTH_SECRET`
+- `GEMINI_API_KEY` (optional)
+- `GEMINI_MODEL` (optional)
+
+For persistent SQLite storage, configure a persistent disk and set `TWIGGY_DB` to a path on that disk.
+
+Render's free service does not include persistent disk storage. Its local SQLite data can be lost when the instance restarts or is replaced. The seeded catalogue is loaded from project data files.
+
+Keep the authentication secret stable across deployments.
+
+## 14. Project Structure
+
+```text
+twiggy-genie/
+│
+├── app.py
+├── mcp_server.py
+│
+├── static/
+│   └── index.html
+│
+├── data/
+│   └── restaurant and dish catalogue
+│
+├── evals/
+│   ├── run_evals.py
+│   └── results.json
+│
+├── tests/
+│   └── test_twiggy.py
+│
+├── .env.example
+├── .gitignore
+├── requirements.txt
+├── Dockerfile
+├── render.yaml
+├── Procfile
+├── README.md
+└── ARCHITECTURE.md
+```
+
+## 15. Known Limitations and Future Work
+
+- Free hosting uses ephemeral local storage.
+- Order progression is simulated rather than connected to real delivery partners.
+- Restaurant and dish information comes from a seeded catalogue.
+- Gemini functionality requires a valid API key; deterministic fallback is available.
+- Production-scale persistence and external restaurant integrations remain future improvements.
+
+Potential extensions:
+
+- Persistent PostgreSQL storage.
+- Real payment gateway integration.
+- Live delivery partner integration.
+- Voice-based ordering.
+- Group ordering and shared carts.
+- Multilingual and Hinglish conversations.
+- Advanced recommendation models.
 
 ---
+
+## Author
+
+**Ishaan Konathala**
+
+AI/ML Engineering · Agentic AI · Backend Development · MCP Integrations
+
+GitHub: https://github.com/ishaankonathala
 
 **Twiggy Genie — Your cravings, understood. Your orders, handled.**
