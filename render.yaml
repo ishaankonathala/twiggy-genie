@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: python
+    buildCommand: "python3 -m pip install -r requirements.txt"
+    startCommand: python3 app.py
+    envVars:
+      - key: TWIGGY_SIM_SECONDS
+        value: "20"
