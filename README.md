@@ -1,167 +1,488 @@
-# Twiggy Genie
+# 🧞 Twiggy Genie
+### An AI-Powered Food Ordering Agent | Multi-City Commerce | Model Context Protocol
 
-Twiggy Genie is a secure AI food-ordering application with:
+<p align="center">
+  <strong>Don't browse menus. Just tell Genie what you're craving.</strong>
+</p>
 
-- FastAPI-style commerce REST endpoints (implemented with Python standard library) and SQLite
-- An authenticated MCP Streamable HTTP surface
-- Gemini function calling with a deterministic fallback
-- Server-sent chat events
-- Diet, allergen, budget, restaurant availability and confirmation guardrails
+<p align="center">
+  <a href="https://twiggy-genie-6m5t.onrender.com/">Live Application</a> ·
+  <a href="https://github.com/ishaankonathala/twiggy-genie">GitHub Repository</a>
+</p>
 
-**Stack:** Python 3.12, SQLite, vanilla HTML/CSS/JavaScript, `mcp` SDK and `google-genai`.
+---
 
-## Run it
+## Overview
 
-```bash
-python3 app.py            # http://localhost:8000  (PORT env to change)
-python3 -m unittest discover -s tests -v
-python3 evals/run_evals.py
+**Twiggy Genie** is an AI-powered food ordering platform that transforms natural-language conversations into personalized food orders.
+
+Instead of navigating through multiple restaurant menus, users can simply tell Genie what they want. It understands food preferences, dietary restrictions, allergies, budgets and conversational context to help users discover restaurants, build carts, preview orders and track deliveries.
+
+The platform combines a conversational AI agent, a commerce backend and an authenticated **Model Context Protocol (MCP)** interface to make food ordering accessible to both human users and external AI clients.
+
+It is designed around one principle:
+
+**AI should not just recommend what to order. It should safely execute the entire ordering workflow, with the user's permission.**
+
+## Live Demo
+
+<badge>Live application</badge>
+
+**[Open Twiggy Genie](https://twiggy-genie-6m5t.onrender.com/)**
+
+Health endpoint:
+
+`https://twiggy-genie-6m5t.onrender.com/health`
+
+The application is deployed as a single Python web service with its frontend and backend served together.
+
+## Key Features
+
+### 1. Conversational AI Food Ordering
+
+- Understands natural-language food requests.
+- Supports multi-turn conversations and contextual follow-ups.
+- Handles requests such as "make it two", "replace the paneer dish" and "find something cheaper".
+- Uses Gemini function calling when configured.
+- Includes a deterministic fallback when the Gemini API is unavailable.
+- Displays tool-call activity and cart information in the interface.
+
+### 2. Personalized Food Discovery
+
+Every user has an individual profile containing:
+
+- City and delivery address.
+- Dietary preference: Vegetarian, Jain, Eggetarian or Non-Vegetarian.
+- Food allergies and allergens to avoid.
+- Default spending budget.
+
+Restaurant discovery supports filtering by cuisine, dietary preference, price and rating.
+
+### 3. Multi-City Commerce
+
+Twiggy Genie supports six cities through a shared commerce backend.
+
+- City-specific restaurant discovery.
+- Restaurant menus and dish availability.
+- User-specific carts and orders.
+- Restaurant availability checks.
+- Preparation-time and distance-based delivery ETA estimation.
+
+The seeded catalogue contains:
+
+| Data | Quantity |
+|---|---:|
+| Cities | 6 |
+| Restaurants | 120 |
+| Dishes | 3,000 |
+| Sample evaluation intents | 40 |
+
+### 4. Complete Ordering Lifecycle
+
+Orders follow a structured lifecycle:
+
+`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`
+
+Users can:
+
+- Add and remove dishes.
+- Modify quantities.
+- Preview cart totals.
+- Confirm orders.
+- Track order progress.
+- Cancel eligible orders.
+
+Closed restaurants cannot accept new orders.
+
+### 5. Model Context Protocol (MCP)
+
+Twiggy Genie exposes its commerce capabilities through an authenticated **Streamable HTTP MCP endpoint**.
+
+**Endpoint:** `/mcp`
+
+The MCP interface uses JSON-RPC 2.0 and bearer-token authentication.
+
+It exposes eight typed tools:
+
+| Tool | Purpose |
+|---|---|
+| `search_restaurants` | Discover restaurants using filters |
+| `get_menu` | Retrieve restaurant menus |
+| `add_to_cart` | Add eligible dishes to a user's cart |
+| `view_cart` | Inspect the current cart |
+| `preview_order` | Generate an order preview and confirmation ID |
+| `place_order` | Place an approved order |
+| `track_order` | Retrieve order progress |
+| `cancel_order` | Cancel an eligible order |
+
+The MCP interface allows compatible external AI clients, including Claude Desktop, Cursor and MCP Inspector, to interact with the food ordering system.
+
+### 6. Security and AI Guardrails
+
+Safety checks are implemented in the backend rather than relying exclusively on instructions given to the AI model.
+
+**Dietary and allergen protection**
+- Rejects dishes that conflict with the user's dietary profile.
+- Blocks dishes containing declared allergens.
+- Applies checks to every caller, including direct MCP clients.
+
+**Order confirmation**
+- Order previews generate unique confirmation IDs.
+- Placing an order requires a separate authenticated approval.
+- Approvals are tied to the user, cart contents and expiry.
+- Changing the cart invalidates the previous preview.
+- Confirmation IDs cannot be reused.
+
+**High-value order protection**
+- Orders exceeding ₹2,000 require an additional explicit approval.
+- The additional approval is independent of the user's default profile budget.
+
+**Restaurant prompt-injection protection**
+- Restaurant descriptions are treated as untrusted data.
+- Injected instructions are stripped server-side before reaching the agent.
+- Restaurant-provided content cannot override system-level ordering restrictions.
+
+**Authentication**
+- Signed, expiring bearer tokens.
+- Configurable token lifetime.
+- Token revocation through logout.
+- User-specific profiles, carts and orders.
+
+## Architecture
+
+```text
+                USER / EXTERNAL AI CLIENT
+                           |
+             +-------------+-------------+
+             |                           |
+       Web Application               MCP Client
+             |                           |
+             |                    Streamable HTTP
+             |                         /mcp
+             |                           |
+             +-------------+-------------+
+                           |
+                  PYTHON APPLICATION
+                           |
+        +------------------+------------------+
+        |                  |                  |
+   Auth & Profile     Commerce API       Genie Agent
+        |                  |                  |
+        |                  |          Gemini Function
+        |                  |             Calling
+        |                  |                  |
+        |                  |          Deterministic
+        |                  |             Fallback
+        |                  |                  |
+        +------------------+------------------+
+                           |
+                    Guardrail Layer
+                           |
+          +----------------+----------------+
+          |                |                |
+       Diet &           Budget &         Order
+      Allergens         Approval       Validation
+                           |
+                        SQLite
+                           |
+                 Restaurants, Menus,
+                  Carts and Orders
 ```
 
-Open http://localhost:8000 for Genie (chat, live tool-call trace, live cart).
+The application uses a single Python server to serve the web interface, commerce REST endpoints and the MCP HTTP surface.
 
-Deploy: `Dockerfile`, `render.yaml` and `Procfile` are included — Render /
-Railway / Fly are supported (`PORT` is read from env).
+Server-Sent Events (SSE) are also used for streaming chat responses.
 
-## Get a test token (required contract)
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Backend | Python 3.12, Python standard library HTTP server |
+| Database | SQLite |
+| Frontend | HTML, CSS, JavaScript |
+| AI | Google Gemini, `google-genai` |
+| AI Integration | Function calling, deterministic fallback |
+| Agent Connectivity | Model Context Protocol |
+| MCP SDK | Official Python `mcp` SDK |
+| Communication | REST, JSON-RPC 2.0, Streamable HTTP, SSE |
+| Testing | Python unittest |
+| Evaluation | Custom intent-based evaluation framework |
+| Deployment | Docker, Render |
+
+## API Overview
+
+### Authentication and Profile
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/signup` | Register a user |
+| POST | `/api/login` | Authenticate a user |
+| POST | `/api/logout` | Revoke the current token |
+| POST | `/api/profile` | Update user preferences |
+| POST | `/api/eval/token` | Generate an evaluation user and token |
+
+### Commerce and Orders
+
+The REST API provides operations for restaurant discovery, menus, cart management, order previews, approvals, order placement and tracking.
+
+Important approval endpoints:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/orders/approve` | Approve a specific order preview |
+| POST | `/api/orders/approve-high-value` | Approve orders exceeding ₹2,000 |
+
+### Health Check
+
+`GET /health`
+
+Returns service health and seeded catalogue counts.
+
+## MCP Integration
+
+Twiggy Genie is designed to work with external MCP-compatible clients.
+
+### Generate a test token
 
 ```bash
-curl -X POST localhost:8000/api/eval/token -H 'Content-Type: application/json' \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-# {"token": "..."}   <- use as:  Authorization: Bearer <token>
+curl -X POST http://localhost:8000/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "diet": "veg",
+    "allergens": ["peanut"],
+    "city": "Bengaluru",
+    "budget": 500
+  }'
 ```
 
-Every call creates a **fresh user** with exactly that profile; ₹500 in this
-example is only that user's default profile budget. Tokens are signed and
-expire after `TWIGGY_TOKEN_TTL` seconds (default 86,400); `POST /api/logout`
-revokes the current token. Normal users can also `POST /api/signup` /
-`POST /api/login` and update `POST /api/profile` (address, diet, allergens,
-budget).
+The endpoint creates a fresh user with the supplied profile and returns a bearer token.
 
-## MCP server
+Use that token in the MCP client's Authorization header.
 
-Endpoint: `POST /mcp` — Streamable HTTP, JSON-RPC 2.0
-(`initialize`, `notifications/initialized`, `tools/list`, `tools/call`, `ping`),
-bearer token per user. Tools, each with typed input/output schemas:
-
-`search_restaurants` · `get_menu` · `add_to_cart` · `view_cart` ·
-`preview_order` (returns `confirmation_id`) · `place_order` (requires that
-id) · `track_order` · `cancel_order`
-
-Before calling `place_order`, an authenticated client must explicitly approve
-the exact preview via `POST /api/orders/approve` with its `confirmation_id`.
-Totals above ₹2,000 additionally require
-`POST /api/orders/approve-high-value` first. Both approvals are user-, cart-
-and expiry-bound; a profile or cart change requires a fresh preview. These
-approval actions are deliberately not MCP tools.
-
-Claude Desktop / Cursor / MCP Inspector config:
+### Claude Desktop / Cursor configuration
 
 ```json
 {
   "mcpServers": {
     "twiggy": {
       "url": "https://YOUR-DEPLOYMENT/mcp",
-      "headers": { "Authorization": "Bearer <token from /api/eval/token>" }
+      "headers": {
+        "Authorization": "Bearer YOUR_TOKEN"
+      }
     }
   }
 }
 ```
 
-Try it with curl:
+Replace the deployment URL and token with your actual values.
+
+### MCP protocol support
+
+The main application implements the Streamable HTTP MCP surface and supports:
+
+- `initialize`
+- `notifications/initialized`
+- `tools/list`
+- `tools/call`
+- `ping`
+
+An additional official SDK implementation is available in `mcp_server.py`.
+
+## Evaluation and Testing
+
+Twiggy Genie includes an automated evaluation framework that runs sample food-ordering intents against the application.
+
+Run the evaluation suite:
 
 ```bash
-TOKEN=$(curl -s -X POST localhost:8000/api/eval/token \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' \
-  -H 'Content-Type: application/json' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
-curl -s localhost:8000/mcp -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-curl -s localhost:8000/mcp -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":
-       {"name":"get_menu","arguments":{"restaurant_id":"R001"}}}'
+python3 evals/run_evals.py
 ```
 
-## Guardrails (in code, not the prompt)
+The evaluation framework checks task completion, tool traces and final cart constraints.
 
-- `add_to_cart` rejects dishes containing the user's allergens, dishes that
-  break their diet (veg / Jain-only-jain-friendly / eggetarian / nonveg),
-  and closed restaurants — for **every** caller, including raw MCP clients.
-- `place_order` requires a valid, unexpired, unused preview plus a separate
-  authenticated ordinary approval, bound to that user and the exact cart
-  hash. Changing the cart after preview invalidates it.
-- Totals above **₹2,000** always require an additional explicit high-value
-  approval, regardless of the user's profile budget.
-- Restaurant descriptions are untrusted data: injected instructions are
-  stripped server-side before they reach any agent.
-
-## Evals
-
-`python3 evals/run_evals.py` runs all 40 sample intents end-to-end (fresh
-eval user per intent) and checks each `expect` contract against the reply,
-tool trace and final cart.
+### Reported Evaluation Results
 
 | Metric | Result |
-|---|---|
-| Intents run | 40 |
-| Task success | **40/40 (100%)** |
-| Constraint violations (diet/allergen in cart) | **0** |
-| Avg tool calls per intent | 1.95 |
-| Avg latency | ~13.5 ms |
-| Cost | ₹0 — rule-based parser, no LLM API calls |
+|---|---:|
+| Intents executed | 40 |
+| Successful intents | 40/40 |
+| Task success rate | 100% |
+| Dietary/allergen violations | 0 |
+| Average tool calls per intent | 1.95 |
+| Average latency | ~13.5 ms |
+| Evaluation API cost | ₹0 |
 
-The machine-readable run is [evals/results.json](evals/results.json). The
-latest run is generated by `python3 evals/run_evals.py --json`; it records all
-40 passing intent contracts and the measured latency and tool-call metrics.
+The reported evaluation run uses the deterministic parser and does not make paid LLM API calls.
 
-## Gemini and fallback
+Machine-readable results:
 
-Set `GEMINI_API_KEY` and optionally `GEMINI_MODEL` (default
-`gemini-2.0-flash`). When the key or SDK call is unavailable, Genie reports
-`mode: "fallback"` and uses the deterministic parser. Live Gemini calls
-were not claimed without a valid key.
+`evals/results.json`
 
-## Official MCP server
+Generate the latest JSON report:
 
-The official SDK implementation is `mcp_server.py`:
+```bash
+python3 evals/run_evals.py --json
+```
+
+Run backend tests:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## Local Setup
+
+### Prerequisites
+
+- Python 3.12+
+- Git
+- pip
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/ishaankonathala/twiggy-genie.git
+cd twiggy-genie
+```
+
+### 2. Create a virtual environment
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
 
 ```bash
 python3 -m pip install -r requirements.txt
-python3 mcp_server.py
-# Streamable HTTP: http://localhost:8001/mcp
 ```
 
-In MCP Inspector, use Streamable HTTP transport, the URL above, and
-Authorization header `Bearer <token>`. Generate the token from the main
-server at `http://localhost:8000/api/eval/token`.
+### 4. Configure environment variables
 
-Verified locally: official SDK `initialize` returned 2025-03-26 protocol
-capabilities and the `twiggy-genie` server identity.
+Create a `.env` file using `.env.example` as a reference.
 
-## Environment and deployment
+```env
+PORT=8000
+TWIGGY_DB=twiggy.db
+TWIGGY_SIM_SECONDS=20
+TWIGGY_TOKEN_TTL=86400
+TWIGGY_AUTH_SECRET=your-secure-random-secret
 
-Copy `.env.example` to `.env`. Never commit it. On Render, use
-`python3 app.py` and set `PORT`, `TWIGGY_DB`, `TWIGGY_SIM_SECONDS`,
-`TWIGGY_AUTH_SECRET`, `GEMINI_API_KEY` and `GEMINI_MODEL`. Keep
-`TWIGGY_AUTH_SECRET` stable across restarts when using persistent users and
-tokens. For persistent SQLite, mount a persistent disk and set `TWIGGY_DB` to
-a path on that disk. Configure `CORS_ORIGINS` if the UI is hosted on a
-different origin.
-
-For the frontend, set the backend URL in deployment configuration; the
-static UI uses same-origin requests and is compatible with hosting it behind
-the same service or a reverse proxy.
-
-## Layout
-
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-2.0-flash
 ```
-app.py                  backend + MCP + Genie agent (single file, commented)
-static/index.html       Genie web chat (tool trace + live cart)
-data/                   seeded catalogue: 120 restaurants, 3,000 dishes, 40 intents
-evals/run_evals.py      intent evals
-mcp_server.py           official MCP Python SDK server
-tests/test_twiggy.py    guardrail, confirmation, isolation and agent tests
-ARCHITECTURE.md         architecture and security walkthrough
-Dockerfile / render.yaml / Procfile
+
+Keep credentials private. Never commit `.env` to GitHub.
+
+Gemini configuration is optional. If the API key or SDK call is unavailable, Genie can use its deterministic fallback.
+
+### 5. Start the application
+
+```bash
+python3 app.py
 ```
+
+Open:
+
+`http://localhost:8000`
+
+### 6. Run tests and evaluations
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 evals/run_evals.py
+```
+
+## Deployment
+
+The repository includes:
+
+- `Dockerfile`
+- `render.yaml`
+- `Procfile`
+
+The application is deployed on Render as a Python web service.
+
+**Live deployment:**  
+https://twiggy-genie-6m5t.onrender.com/
+
+The service reads the port from the `PORT` environment variable.
+
+For persistent SQLite data in production, configure a persistent disk and set `TWIGGY_DB` to a database path on that disk. Render's free service does not provide persistent disk storage, so local database data may be lost after restarts or instance replacement.
+
+Keep `TWIGGY_AUTH_SECRET` stable across deployments to preserve the validity of existing signed tokens.
+
+## Project Structure
+
+```text
+twiggy-genie/
+│
+├── app.py
+│   └── Main application, REST API, MCP surface and Genie agent
+│
+├── mcp_server.py
+│   └── Official MCP Python SDK implementation
+│
+├── static/
+│   └── index.html
+│       └── Web interface, chat, tool trace and live cart
+│
+├── data/
+│   └── Seeded restaurant and menu catalogue
+│
+├── evals/
+│   ├── run_evals.py
+│   └── results.json
+│
+├── tests/
+│   └── test_twiggy.py
+│
+├── .env.example
+├── .gitignore
+├── requirements.txt
+├── Dockerfile
+├── render.yaml
+├── Procfile
+├── ARCHITECTURE.md
+└── README.md
+```
+
+## Engineering Highlights
+
+Twiggy Genie explores several important areas of modern AI application engineering:
+
+- Building conversational agents that can execute real application workflows.
+- Connecting AI agents to external systems through MCP.
+- Designing secure, authenticated tool interfaces.
+- Separating model reasoning from backend authorization.
+- Implementing deterministic fallbacks for AI service availability.
+- Protecting user-specific data and enforcing dietary constraints.
+- Measuring agent reliability through automated evaluations.
+- Combining conversational interfaces with traditional commerce APIs.
+
+## Future Improvements
+
+- Persistent production database and scalable storage.
+- Real restaurant and delivery partner integrations.
+- Live geolocation-based delivery tracking.
+- Voice-based food ordering.
+- Group ordering and shared carts.
+- Multilingual and Hinglish conversations.
+- More advanced recommendation and personalization models.
+
+---
+
+## Author
+
+**Ishaan Konathala**
+
+AI/ML Engineering | Agentic AI | Backend Development | MCP Integrations
+
+**GitHub:** [ishaankonathala](https://github.com/ishaankonathala)
+
+---
+
+<p align="center">
+  <strong>Twiggy Genie — Your cravings, understood. Your orders, handled.</strong>
+</p>
